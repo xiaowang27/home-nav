@@ -1,0 +1,44 @@
+name: home-nav
+
+services:
+  home-nav:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        # 前端挂载的子路径，改这里就要同步改 BASE_PATH 与 nginx 配置
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/nav/}
+    image: home-nav:latest
+    container_name: home-nav
+    restart: unless-stopped
+    environment:
+      BASE_PATH: ${BASE_PATH:-/nav}
+      PORT: "8787"
+      DATA_DIR: /app/data
+      STATIC_DIR: /app/public
+      # 必填：用于加密条目里的账号密码，丢失后无法还原
+      MASTER_KEY: ${MASTER_KEY:?请在 .env 中设置 MASTER_KEY（openssl rand -hex 32）}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      # 留空则首次启动时随机生成并打印在容器日志里
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+    ports:
+      # 默认只监听本机回环，交给 NAS 上的 nginx 反代
+      # 如果 nginx 也在 docker 里，改用 deploy/nginx/home-nav.conf 里的容器网络写法
+      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8787}:8787"
+    volumes:
+      - home-nav-data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  home-nav-data:
+    name: home-nav-data
