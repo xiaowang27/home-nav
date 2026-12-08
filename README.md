@@ -49,6 +49,7 @@ home-nav/
     ├── compose.nas.yml      # NAS 端 compose（用 image 而非 build，变量走 .env）
     ├── compose.nas.inline.yml  # NAS 端 compose（变量写死，不需 .env；含密钥，不入库）
     ├── .env.nas.example     # NAS 端环境变量模板
+    ├── build-image.sh       # 一键打包镜像（构建 + 转格式 + 自检）
     └── oci-to-docker-archive.py  # OCI 格式转 legacy docker archive
 ```
 
@@ -83,14 +84,12 @@ docker compose logs -f home-nav     # 看启动日志
 NAS 上没有源码、也不方便跑构建时，可以在本机构建镜像，导出成 tar，再从 NAS 网页端导入：
 
 ```bash
-# 1. 构建（arm64；NAS 是 x86_64 就换成 --platform linux/amd64）
-docker buildx build --platform linux/arm64 --build-arg VITE_BASE_PATH=/nav/ \
-  -f server/Dockerfile -t home-nav:latest --output type=docker,dest=dist/home-nav-arm64-oci.tar .
-
-# 2. 转成 legacy docker archive（Docker Desktop 29 导出的是 OCI 格式，群晖/威联通导不进去）
-python3 deploy/oci-to-docker-archive.py \
-  dist/home-nav-arm64-oci.tar dist/home-nav-arm64-latest.tar home-nav:latest
+# 一条命令：构建 + 转 legacy 格式 + 本地自检
+./deploy/build-image.sh            # ARM64 的 NAS
+./deploy/build-image.sh amd64      # x86_64 的 NAS
 ```
+
+产物 `dist/home-nav-<arch>-latest.tar` 就是给 NAS 导入的文件。
 
 然后在 NAS 的 **Container Manager → 镜像 → 导入** 里选 `home-nav-arm64-latest.tar`，
 导入后按 `deploy/compose.nas.yml` 创建容器即可。完整步骤、环境变量、备份恢复见

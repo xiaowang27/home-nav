@@ -198,7 +198,21 @@ docker buildx build --platform linux/amd64 --build-arg VITE_BASE_PATH=/nav/ \
 
 ## 6. 自己重新构建这个 tar
 
-代码更新后，重新生成 NAS 可导入的镜像文件：
+代码更新后，重新生成 NAS 可导入的镜像文件。**一条命令搞定**（构建 → 转格式 → 自检）：
+
+```bash
+./deploy/build-image.sh            # ARM64 的 NAS（默认）
+./deploy/build-image.sh amd64      # x86_64 的 NAS
+```
+
+产物在 `dist/`：
+
+| 文件 | 用途 |
+|---|---|
+| `home-nav-<arch>-oci.tar` | OCI layout 中间产物，不用传 NAS |
+| `home-nav-<arch>-latest.tar` | **legacy docker archive，传这个** |
+
+### 手动三步（想自己控制时用）
 
 ```bash
 # 1. 构建（arm64；NAS 是 x86_64 就把 --platform 改成 linux/amd64）
@@ -215,6 +229,12 @@ docker rmi home-nav:latest
 docker load -i dist/home-nav-arm64-latest.tar
 docker images home-nav
 ```
+
+> ⚠️ `VITE_BASE_PATH=/nav/` 是**构建期**固化的。前端资源路径和路由基准都由它决定，
+> 改了环境变量不重新构建是不生效的。
+>
+> ⚠️ 打包只影响镜像里的程序，**NAS 上的 `MASTER_KEY` 不要动**——
+> 换密钥会让已保存的账号密码全部解不开。更新镜像前先备份数据卷。
 
 第 2 步的脚本会解压每一层、校验层摘要与镜像 config 里的 `diff_ids` 是否一致，
 不一致会直接报错，避免产出一个 NAS 导不进去的坏文件。
