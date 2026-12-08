@@ -119,6 +119,56 @@ docker compose -f compose.nas.yml up -d
 openssl rand -hex 32
 ```
 
+## 2.5 不想挂 nginx：直接用容器端口
+
+镜像里 Node 同时托管前端静态资源和 API，**nginx 不是运行依赖**。它只是站在前面做三件事：
+挂在 `/nav/` 子路径和其他应用共存、提供 HTTPS 证书、提供公网入口。
+
+如果这三件事你都不需要，可以跳过 nginx，直接用容器端口。
+
+### 局域网直连（最常见）
+
+把 compose 里的端口绑定从 `127.0.0.1` 改成 `0.0.0.0`：
+
+```yaml
+ports:
+  - "8787:8787"      # 原来是 "127.0.0.1:8787:8787"
+```
+
+然后访问：
+
+```
+http://<NAS_IP>:8787/nav/
+```
+
+要点：
+
+- **`BASE_PATH` 保持 `/nav`**，前端就是按这个打包的
+- 直接开 `http://<NAS_IP>:8787/` 也能用——路由会自动跳到 `/nav/`
+- 登录、改密码、凭据加密、背景图全都照常，不依赖 nginx
+- cookie 不会带 `Secure`（没有 TLS），所以 HTTP 下登录正常
+- ⚠️ 8787 端口会暴露给整个局域网。导航页本身对访客公开，账号密码仍需登录才可见
+- ⚠️ 别在路由器上给 8787 做公网端口转发，除非你确认要公开
+
+### 公网远程访问
+
+绿联 UGOS 的「远程访问」（`*.ugdocker.link`）是**域名到容器端口的直连隧道**，
+不经过 nginx，而且实测**不通 `/nav/` 这类子路径**——前端 JS 加载不到，页面直接黑屏。
+
+所以走隧道只有一条路：把镜像按**根路径**重新打包。
+
+```bash
+# 构建时改成根路径
+docker buildx build --platform linux/arm64 --build-arg VITE_BASE_PATH=/ \
+  -f server/Dockerfile -t home-nav:latest --output type=docker,dest=dist/hn-oci.tar .
+```
+
+同时 `.env` 里 `BASE_PATH=` 留空（不能是 `/nav`），否则后端和前端对不上。
+
+这样 `https://<隧道域名>/` 直接可用，代价是不能再挂在 `/nav/` 子路径下。
+
+> 想要「公网 + 子路径 + HTTPS」，还是得走 nginx（或绿联自带的反向代理功能）。
+
 ## 3. 验证
 
 ```bash
