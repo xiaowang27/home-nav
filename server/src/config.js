@@ -7,6 +7,9 @@ loadEnvFile();
 /** 把 BASE_PATH 规整成 /nav 这种形式（无尾斜杠，根路径为空串） */
 function normalizeBasePath(input) {
   let p = String(input ?? '/nav').trim();
+  // 兼容 './nav'、'nav' 这类写法：少个斜杠会生成 '/./nav' 这种
+  // 永远匹配不上的路径，表现为路由 404 + Cookie Path 对不上导致登录态丢失
+  p = p.replace(/^\.\//, '');
   if (!p.startsWith('/')) p = `/${p}`;
   p = p.replace(/\/+$/, '');
   return p === '/' ? '' : p;
@@ -28,10 +31,20 @@ function parseMasterKey(raw) {
 
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
 
+const rawBasePath = String(process.env.BASE_PATH ?? '/nav').trim();
+const basePath = normalizeBasePath(rawBasePath);
+
+// 原始写法不规范时提醒一句，免得排查时看不出真实生效值
+if (rawBasePath && rawBasePath !== basePath && rawBasePath !== `${basePath}/`) {
+  console.warn(
+    `[home-nav] BASE_PATH=${JSON.stringify(rawBasePath)} 已规范化为 ${JSON.stringify(basePath || '/')}`
+  );
+}
+
 export const config = {
   port: Number(process.env.PORT || 8787),
   /** 前端挂载的子路径，例如 /nav；后端会同时兼容带前缀与不带前缀的请求 */
-  basePath: normalizeBasePath(process.env.BASE_PATH || '/nav'),
+  basePath,
   dataDir,
   dbFile: process.env.DB_FILE || path.join(dataDir, 'home-nav.db'),
   // 必须是绝对路径：res.sendFile() 不接受相对路径，否则前端路由（/nav/admin 等）会直接 500
@@ -50,5 +63,8 @@ export function assertConfig() {
     throw new Error(
       'MASTER_KEY 未设置或格式不正确。需要 64 位十六进制字符串，或 base64 编码的 32 字节密钥（可用 openssl rand -hex 32 生成）。'
     );
+  }
+  if (config.basePath.includes('..')) {
+    throw new Error(`BASE_PATH 不能包含 ".."，当前值：${config.basePath}`);
   }
 }
