@@ -20,6 +20,7 @@ home-nav/
 ├── .env.example             # 环境变量模板（复制为 .env）
 ├── server/                  # Node.js 后端（Express + better-sqlite3）
 │   ├── Dockerfile           # 多阶段构建：前端产物 + 后端运行时
+│   ├── docker-entrypoint.sh # 启动时修正挂载卷属主，再降权到 node 运行
 │   └── src/
 │       ├── index.js         # 启动入口
 │       ├── app.js           # Express 应用、中间件、静态资源与 SPA 回退
@@ -38,7 +39,12 @@ home-nav/
 └── deploy/
     ├── nginx/home-nav.conf  # 反向代理参考配置
     ├── backup.sh            # 数据备份
-    └── restore.sh           # 数据恢复
+    ├── restore.sh           # 数据恢复
+    ├── NAS-DEPLOY.md        # 离线镜像部署指南（本地打包 → NAS 导入）
+    ├── compose.nas.yml      # NAS 端 compose（用 image 而非 build，变量走 .env）
+    ├── compose.nas.inline.yml  # NAS 端 compose（变量写死，不需 .env；含密钥，不入库）
+    ├── .env.nas.example     # NAS 端环境变量模板
+    └── oci-to-docker-archive.py  # OCI 格式转 legacy docker archive
 ```
 
 ## 快速开始（Docker）
@@ -66,6 +72,27 @@ docker compose logs -f home-nav     # 看启动日志
 ```
 
 容器会监听宿主机 `127.0.0.1:8787`（可用 `.env` 的 `HOST_PORT` 改），把这个地址反代到 nginx 的 `/nav/` 即可。
+
+## 部署到 NAS（离线镜像方式）
+
+NAS 上没有源码、也不方便跑构建时，可以在本机构建镜像，导出成 tar，再从 NAS 网页端导入：
+
+```bash
+# 1. 构建（arm64；NAS 是 x86_64 就换成 --platform linux/amd64）
+docker buildx build --platform linux/arm64 --build-arg VITE_BASE_PATH=/nav/ \
+  -f server/Dockerfile -t home-nav:latest --output type=docker,dest=dist/home-nav-arm64-oci.tar .
+
+# 2. 转成 legacy docker archive（Docker Desktop 29 导出的是 OCI 格式，群晖/威联通导不进去）
+python3 deploy/oci-to-docker-archive.py \
+  dist/home-nav-arm64-oci.tar dist/home-nav-arm64-latest.tar home-nav:latest
+```
+
+然后在 NAS 的 **Container Manager → 镜像 → 导入** 里选 `home-nav-arm64-latest.tar`，
+导入后按 `deploy/compose.nas.yml` 创建容器即可。完整步骤、环境变量、备份恢复见
+**[deploy/NAS-DEPLOY.md](deploy/NAS-DEPLOY.md)**。
+
+> ⚠️ 前端基准路径 `/nav/` 是**构建期**固化进镜像的。改子路径必须重新构建镜像，
+> 只改环境变量不生效。
 
 ## nginx 配置
 

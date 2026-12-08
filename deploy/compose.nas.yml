@@ -1,0 +1,60 @@
+# ============================================================
+# Home-Nav · NAS 端部署配置（使用已导入的镜像，不在 NAS 上构建）
+#
+# 用法：把本文件放到 NAS 上的一个独立目录，例如 /volume1/docker/home-nav/
+#   cd /volume1/docker/home-nav
+#   cp .env.nas.example .env && vi .env      # 必须填 MASTER_KEY
+#   docker compose up -d
+#
+# 【群晖 Container Manager 网页端】文件名必须是 docker-compose.yml 或 compose.yml，
+# 请先把本文件重命名成 docker-compose.yml 再上传，或上传后重命名。
+#
+# 与根目录 docker-compose.yml 的区别：
+#   1. 用 image: home-nav:latest 代替 build（NAS 上没有源码）
+#   2. 端口绑定 0.0.0.0，这样局域网才能访问（NAS 上的 127.0.0.1 只对本机有效）
+# ============================================================
+
+services:
+  home-nav:
+    image: home-nav:latest
+    container_name: home-nav
+    restart: unless-stopped
+    environment:
+      BASE_PATH: ${BASE_PATH:-/nav}
+      PORT: "8787"
+      DATA_DIR: /app/data
+      STATIC_DIR: /app/public
+      # 必填：用于加密条目里的账号密码，丢失后无法还原
+      # 若这里报错说 MASTER_KEY 缺失，说明同目录下的 .env 没建或没填值
+      MASTER_KEY: ${MASTER_KEY:?请在同目录的 .env 中设置 MASTER_KEY，可用 openssl rand -hex 32 生成}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      # 留空则首次启动时随机生成并打印在容器日志里
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+    ports:
+      # 直接映射到 NAS 所有网卡，局域网用 http://<NAS_IP>:8787/nav/ 访问
+      - "${HOST_PORT:-8787}:8787"
+    volumes:
+      # 数据卷：SQLite 数据库、上传的图标与背景图都在这里
+      #
+      # 容器启动时 entrypoint 会自动修正这个目录的属主，
+      # 所以 bind mount 到 root:root 755 的宿主机目录也不会报 SQLITE_CANTOPEN。
+      #
+      # 默认用 bind mount，NAS 上直接可见、方便备份；
+      # 想换成 Docker 命名卷的话把这行替换成 "- home-nav-data:/app/data"
+      - /volume1/docker/home-nav/data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  # 只有当你把上面改成 "- home-nav-data:/app/data" 时才需要这段
+  home-nav-data:
+    name: home-nav-data

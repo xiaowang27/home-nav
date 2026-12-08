@@ -33,9 +33,14 @@ COPY --from=server-deps /build/server/node_modules ./node_modules
 COPY server/package.json ./package.json
 COPY server/src ./src
 COPY --from=web-build /build/web/dist ./public
+COPY server/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN mkdir -p /app/data && chown -R node:node /app
-USER node
+RUN mkdir -p /app/data \
+    && chown -R node:node /app \
+    && chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# entrypoint 需要 root 来修正挂载卷的属主，进去后由它降权到 node
+USER root
 
 ENV PORT=8787 \
     DATA_DIR=/app/data \
@@ -47,4 +52,5 @@ EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["node", "src/index.js"]
