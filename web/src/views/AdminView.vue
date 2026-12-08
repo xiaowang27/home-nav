@@ -35,6 +35,14 @@ const filling = ref(false);
 const newCategory = ref('');
 const renaming = ref<{ id: number; name: string } | null>(null);
 
+/** 重命名输入框的双向绑定：renaming 为 null 时也能安全读写 */
+const renamingName = computed({
+  get: () => renaming.value?.name ?? '',
+  set: (value: string) => {
+    if (renaming.value) renaming.value.name = value;
+  },
+});
+
 const currentPassword = ref('');
 const nextPassword = ref('');
 const confirmPassword = ref('');
@@ -352,13 +360,13 @@ async function exportData() {
           </form>
 
           <div v-if="store.categories.length" class="rows">
-            <div class="row" style="grid-template-columns: 1fr 90px auto">
+            <div v-for="cat in store.categories" :key="cat.id" class="row" style="grid-template-columns: 1fr 90px auto">
               <span class="row__title">{{ renaming?.id === cat.id ? '' : cat.name }}</span>
               <span class="row__url">{{ cat.count }} 项</span>
               <span class="row__actions">
                 <template v-if="renaming?.id === cat.id">
                   <input
-                    v-model="renaming.name"
+                    v-model="renamingName"
                     class="input"
                     style="max-width: 160px"
                     @keyup.enter="saveRename"

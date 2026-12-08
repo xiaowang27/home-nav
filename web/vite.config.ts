@@ -3,7 +3,8 @@ import vue from '@vitejs/plugin-vue';
 
 // BASE_PATH 决定页面挂载的子路径，例如 /nav/
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+  // envDir 用 '.' 即可（相对启动目录解析），避免依赖 node 专有的 process 类型
+  const env = loadEnv(mode, '.', '');
   const base = env.VITE_BASE_PATH || '/nav/';
 
   return {
