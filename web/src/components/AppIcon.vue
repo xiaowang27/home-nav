@@ -34,8 +34,9 @@ const text = computed(() => iconText(props.icon, props.title));
     :style="{ '--icon-size': `${size}px`, '--tile-accent': accent }"
     :title="title"
   >
-    <!-- 文字图标始终垫在下面：图片还在加载或加载失败时不会露出空白色块 -->
-    <span class="appicon__glyph">{{ text }}</span>
+    <!-- 文字图标垫在下面：图片还在加载或加载失败时不会露出空白色块；
+         图片加载成功后隐藏，否则会从图标图片的透明像素里透出来 -->
+    <span class="appicon__glyph" :class="{ 'is-hidden': loaded }">{{ text }}</span>
     <img
       v-if="wantsImage"
       class="appicon__img"

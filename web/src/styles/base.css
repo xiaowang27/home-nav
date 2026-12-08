@@ -619,6 +619,12 @@ textarea {
 .appicon__glyph {
   line-height: 1;
   user-select: none;
+  transition: opacity 0.18s ease;
+}
+
+/* 图片加载成功后隐藏文字层：否则文字会从图标图片的透明像素里透出来 */
+.appicon__glyph.is-hidden {
+  opacity: 0;
 }
 
 /* =========================================================
