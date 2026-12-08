@@ -24,8 +24,13 @@ export function resolvedTheme(): 'light' | 'dark' {
   return mode.value;
 }
 
+/** 实际生效的主题，响应式：主题切换后依赖它的组件会自动重算 */
+const currentTheme = ref<'light' | 'dark'>(resolvedTheme());
+
 function apply() {
-  document.documentElement.setAttribute('data-theme', resolvedTheme());
+  const next = resolvedTheme();
+  document.documentElement.setAttribute('data-theme', next);
+  currentTheme.value = next;
 }
 
 watchEffect(apply);
@@ -52,5 +57,5 @@ export function useTheme() {
   function toggle() {
     set(resolvedTheme() === 'dark' ? 'light' : 'dark');
   }
-  return { mode, set, toggle, resolvedTheme };
+  return { mode, set, toggle, resolvedTheme, currentTheme };
 }

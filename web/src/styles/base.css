@@ -588,25 +588,54 @@ textarea {
   display: grid;
   place-items: center;
   overflow: hidden;
+  color: #fff;
+  font-weight: 700;
+  font-size: calc(var(--icon-size, 32px) * 0.46);
+  letter-spacing: -0.02em;
+}
+
+/* 强调色底单独成层：图片就位后淡出，
+   否则 favicon 自带的透明区域会把底色透出来（蓝图标 + 黄底） */
+.appicon__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   background: linear-gradient(
     145deg,
     color-mix(in srgb, var(--tile-accent, var(--accent)) 78%, #ffffff) 0%,
     var(--tile-accent, var(--accent)) 100%
   );
-  color: #fff;
-  font-weight: 700;
-  font-size: calc(var(--icon-size, 32px) * 0.46);
-  letter-spacing: -0.02em;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3),
     0 0 18px -8px var(--tile-accent, var(--accent));
+  transition: opacity 0.2s ease;
 }
 
+/* 图片图标：底色与强调色光晕一起让位给站点自己的图标
+   （垫底色的图标走 appicon--plate-*，底色保留，所以要排除掉） */
+.appicon--image:not(.appicon--plate-light):not(.appicon--plate-dark) .appicon__bg {
+  opacity: 0;
+}
+
+/* 深色图标在深色卡片上会隐身，垫一层浅底保证轮廓清晰 */
+.appicon--plate-light .appicon__bg {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* 浅色图标在浅色卡片上会隐身，垫一层深底 */
+.appicon--plate-dark .appicon__bg {
+  opacity: 1;
+  background: rgba(12, 22, 38, 0.92);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
 .appicon__img {
   position: absolute;
   inset: 0;
+  z-index: 2;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   opacity: 0;
   transition: opacity 0.18s ease;
@@ -616,7 +645,14 @@ textarea {
   opacity: 1;
 }
 
+/* 灰度暗色图标（黑猫、白字 logo）反相：黑猫变白猫，底色仍保持透明 */
+.appicon--invert .appicon__img {
+  filter: invert(1);
+}
+
 .appicon__glyph {
+  position: relative;
+  z-index: 1;
   line-height: 1;
   user-select: none;
   transition: opacity 0.18s ease;
