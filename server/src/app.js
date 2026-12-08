@@ -26,6 +26,25 @@ export function createApp(db) {
   });
 
   app.use(attachUser(db));
+
+  /**
+   * 接口请求日志：排查「登录后又提示需要登录」这类问题时，
+   * 一眼就能看出请求打到哪个路径、返回什么状态、请求里带没带会话。
+   * 只记录是否存在会话，不记录 Cookie 内容。
+   */
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/')) return next();
+    const started = Date.now();
+    res.on('finish', () => {
+      const sess = req.user ? req.user.username : '-';
+      const hasCookie = /hn_session=/.test(String(req.headers.cookie || ''));
+      console.log(
+        `[home-nav] ${res.statusCode} ${req.method} ${req.originalUrl} ${Date.now() - started}ms sess=${sess} cookie=${hasCookie ? 'y' : 'n'}`
+      );
+    });
+    next();
+  });
+
   app.use('/api', createApiRouter(db));
 
   const indexFile = path.join(config.staticDir, 'index.html');

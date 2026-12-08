@@ -1,4 +1,8 @@
 import path from 'node:path';
+import { loadEnvFile } from './loadEnv.js';
+
+// 先把 .env 读进 process.env，这样下面读到的都是最终值
+loadEnvFile();
 
 /** 把 BASE_PATH 规整成 /nav 这种形式（无尾斜杠，根路径为空串） */
 function normalizeBasePath(input) {

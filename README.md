@@ -18,9 +18,11 @@
 home-nav/
 ├── docker-compose.yml      # 部署入口
 ├── .env.example             # 环境变量模板（复制为 .env）
+├── dev.sh                   # 本地开发一键启动（自动生成 .env、拉起前后端）
 ├── server/                  # Node.js 后端（Express + better-sqlite3）
 │   ├── Dockerfile           # 多阶段构建：前端产物 + 后端运行时
 │   ├── docker-entrypoint.sh # 启动时修正挂载卷属主，再降权到 node 运行
+│   ├── .env.example         # 后端本地环境变量模板（复制为 .env）
 │   └── src/
 │       ├── index.js         # 启动入口
 │       ├── app.js           # Express 应用、中间件、静态资源与 SPA 回退
@@ -28,8 +30,10 @@ home-nav/
 │       ├── auth.js          # 会话、Cookie、鉴权中间件
 │       ├── crypto.js        # AES-256-GCM 加密 + scrypt 口令哈希
 │       ├── db.js            # SQLite 连接与建表
+│       ├── loadEnv.js       # .env 加载（零依赖，真实环境变量优先）
 │       └── config.js        # 环境变量解析
 ├── web/                     # Vue 3 + TypeScript + Vite 前端
+│   ├── .env.example         # 前端本地环境变量模板（复制为 .env）
 │   └── src/
 │       ├── views/           # 导航页 / 登录页 / 管理页
 │       ├── components/      # 卡片、凭据条、编辑弹窗、侧边导轨
@@ -221,14 +225,24 @@ bash deploy/restore.sh backups/home-nav-20260101-120000.db
 
 ## 本地启动与调试
 
-前后端是两个独立进程，**开两个终端**分别跑。
+### 最省事：一条命令
+
+```bash
+./dev.sh
+```
+
+脚本会自动生成 `server/.env`（含随机 MASTER_KEY，初始密码 `dev123456`）与 `web/.env`，
+装好依赖后同时拉起前后端。Ctrl+C 一起停止。两个 `.env` 都已在 `.gitignore` 里，不会被提交。
+
+打开 **http://localhost:5273/nav/** 即可。Vite 已经把 `/nav/api` 代理到 `127.0.0.1:8787`，所以开发时不需要另外跑 nginx。
+
+### 手动分两个终端
 
 ```bash
 # ---- 终端 1：后端（端口 8787，改代码自动重启）----
 cd server
 npm install
-MASTER_KEY=$(openssl rand -hex 32) ADMIN_PASSWORD=dev123456 \
-BASE_PATH=/nav PORT=8787 DATA_DIR=./data \
+cp .env.example .env        # 填 MASTER_KEY，或让 dev.sh 帮你生成
 npm run dev
 ```
 
@@ -236,10 +250,11 @@ npm run dev
 # ---- 终端 2：前端（端口 5273，改代码热更新）----
 cd web
 npm install
-VITE_BASE_PATH=/nav/ npm run dev
+cp .env.example .env        # VITE_BASE_PATH=/nav/
+npm run dev
 ```
 
-打开 **http://localhost:5273/nav/** 即可。Vite 已经把 `/nav/api` 代理到 `127.0.0.1:8787`，所以开发时不需要另外跑 nginx。
+后端会自动读取 `server/.env`（真实环境变量优先级更高），不用再在命令行拼一长串变量。
 
 | 端口 | 服务 | 说明 |
 |---|---|---|
@@ -255,6 +270,16 @@ node --inspect src/index.js      # 然后在 VS Code 里 attach 到 8787
 ```
 
 **前端热更新**：改 `web/src/**` 立即生效，无需重启；`.vue` 文件的样式改动也是即时生效的。
+
+**看后端请求日志**：每个 `/api/*` 请求都会打一行，能直接看出状态码、耗时、有没有带上会话：
+
+```
+[home-nav] 200 POST /nav/api/auth/login 39ms sess=- cookie=n
+[home-nav] 201 POST /nav/api/categories 0ms sess=admin cookie=y
+```
+
+`sess=-` 且 `cookie=n` 表示这次请求没带会话（登录态丢失）；`cookie=y` 却仍然 401，
+说明是服务端会话校验的问题。容器部署下用 `docker compose logs -f home-nav` 看同一份日志。
 
 **直接调接口**（比在浏览器里点更快）：
 
