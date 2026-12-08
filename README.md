@@ -34,6 +34,7 @@ home-nav/
 │       └── config.js        # 环境变量解析
 ├── web/                     # Vue 3 + TypeScript + Vite 前端
 │   ├── .env.example         # 前端本地环境变量模板（复制为 .env）
+│   ├── public/favicon.svg   # 站点图标（构建时原样复制到 dist 根目录）
 │   └── src/
 │       ├── views/           # 导航页 / 登录页 / 管理页
 │       ├── components/      # 卡片、凭据条、编辑弹窗、侧边导轨
