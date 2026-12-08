@@ -10,3 +10,7 @@ backups/
 
 # 含明文 MASTER_KEY 的 NAS 部署配置，不要提交
 deploy/compose.nas.inline.yml
+
+# Python 缓存（oci-to-docker-archive.py 运行产生）
+__pycache__/
+*.pyc

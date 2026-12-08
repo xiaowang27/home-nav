@@ -35,9 +35,17 @@ COPY server/src ./src
 COPY --from=web-build /build/web/dist ./public
 COPY server/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN mkdir -p /app/data \
-    && chown -R node:node /app \
-    && chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN set -eux; \
+    # entrypoint 靠 setpriv 降权，基础镜像若不带 util-linux 就要补上，
+    # 否则容器会因为 "setpriv: not found" 直接起不来
+    if ! command -v setpriv >/dev/null 2>&1; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends util-linux; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi; \
+    mkdir -p /app/data; \
+    chown -R node:node /app; \
+    chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # entrypoint 需要 root 来修正挂载卷的属主，进去后由它降权到 node
 USER root
