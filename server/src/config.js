@@ -22,7 +22,7 @@ function parseMasterKey(raw) {
   return null;
 }
 
-const dataDir = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
+const dataDir = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
 
 export const config = {
   port: Number(process.env.PORT || 8787),
@@ -30,7 +30,8 @@ export const config = {
   basePath: normalizeBasePath(process.env.BASE_PATH || '/nav'),
   dataDir,
   dbFile: process.env.DB_FILE || path.join(dataDir, 'home-nav.db'),
-  staticDir: process.env.STATIC_DIR || path.resolve(process.cwd(), 'public'),
+  // 必须是绝对路径：res.sendFile() 不接受相对路径，否则前端路由（/nav/admin 等）会直接 500
+  staticDir: path.resolve(process.env.STATIC_DIR || path.join(process.cwd(), 'public')),
   masterKey: parseMasterKey(process.env.MASTER_KEY),
   adminUsername: String(process.env.ADMIN_USERNAME || 'admin').trim(),
   adminPassword: process.env.ADMIN_PASSWORD || '',

@@ -84,6 +84,34 @@ async function fetchWithTimeout(url, init = {}, timeoutMs = 6000) {
 }
 
 /**
+ * 有些站点会拒绝「不像浏览器」的 UA（Cloudflare 等），直接返回 403。
+ * 所以带上常见浏览器特征，同时在末尾标明自己的身份。
+ */
+const FETCH_UA =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+  'Chrome/126.0.0.0 Safari/537.36 home-nav-icon-fetcher/1.0';
+
+/** 属性值可能带双引号、单引号，或者完全不加引号 */
+function attrRe(name) {
+  return new RegExp(`(?<![-\\w])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+}
+const REL_RE = attrRe('rel');
+const HREF_RE = attrRe('href');
+
+function pickAttr(match) {
+  if (!match) return '';
+  return match[1] ?? match[2] ?? match[3] ?? '';
+}
+
+/** href 里常见 &amp; 这类实体，直接 new URL 会把它当成字面量 */
+function decodeEntities(text) {
+  return text
+    .replace(/&amp;/gi, '&')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)));
+}
+
+/**
  * 从目标站点抓一个图标：
  * 1) 先试 /favicon.ico
  * 2) 再读首页 HTML 里的 <link rel="...icon...">
@@ -101,19 +129,26 @@ export async function fetchFavicon(target) {
   const candidates = [new URL('/favicon.ico', pageUrl.origin).href];
 
   try {
-    const res = await fetchWithTimeout(pageUrl.href, {
-      headers: {
-        'User-Agent': 'home-nav-icon-fetcher/1.0',
-        Accept: 'text/html,application/xhtml+xml,*/*',
+    const res = await fetchWithTimeout(
+      pageUrl.href,
+      {
+        headers: {
+          'User-Agent': FETCH_UA,
+          Accept: 'text/html,application/xhtml+xml,*/*',
+        },
       },
-    });
+      8000
+    );
     const type = String(res.headers.get('content-type') || '');
     if (res.ok && /html/i.test(type)) {
       const html = (await res.text()).slice(0, 200000);
-      const linkRe = /<link[^>]*rel\s*=\s*["']([^"']*icon[^"']*)["'][^>]*>/gi;
-      for (const match of html.matchAll(linkRe)) {
-        const href = /href\s*=\s*["']([^"']+)["']/i.exec(match[0])?.[1];
+      for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
+        const rel = pickAttr(REL_RE.exec(tag));
+        if (!/icon/i.test(rel)) continue;
+        const href = decodeEntities(pickAttr(HREF_RE.exec(tag)).trim());
         if (!href) continue;
+        // `<link rel="icon" href="data:,">` 之类只是占位，不是真图标
+        if (/^data:/i.test(href) && !/^data:image\//i.test(href)) continue;
         try {
           candidates.push(new URL(href, res.url || pageUrl.href).href);
         } catch {
@@ -130,13 +165,17 @@ export async function fetchFavicon(target) {
     if (seen.has(candidate)) continue;
     seen.add(candidate);
     try {
-      const res = await fetchWithTimeout(candidate, { headers: { Accept: 'image/*,*/*' } });
+      const res = await fetchWithTimeout(candidate, {
+        headers: { 'User-Agent': FETCH_UA, Accept: 'image/*,*/*' },
+      });
       if (!res.ok) continue;
       const buffer = Buffer.from(await res.arrayBuffer());
       if (buffer.length < 16 || buffer.length > MAX_ICON_BYTES) continue;
       const mime = sniffMime(buffer);
       if (!mime || !ICON_EXT[mime]) continue;
-      return { buffer, mime, source: candidate };
+      // 内联图标可能是很长的 data URI，不适合原样回给前端
+      const source = /^data:/i.test(candidate) ? '内联图标（data URI）' : candidate;
+      return { buffer, mime, source };
     } catch {
       /* 试下一个候选 */
     }

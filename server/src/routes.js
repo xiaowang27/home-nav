@@ -465,7 +465,7 @@ export function createApiRouter(db) {
     if (!mime) {
       return res.status(400).json({
         error: 'bad_request',
-        message: '只支持 PNG / JPG / GIF / WEBP 图片',
+        message: '只支持 PNG / JPG / GIF / WEBP / ICO / SVG 图片',
       });
     }
     try {

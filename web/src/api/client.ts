@@ -39,7 +39,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    const message = data?.message || data?.error || `请求失败（${res.status}）`;
+    // 反代（nginx）拦掉请求时返回的是 HTML 错误页，没有 message 可读
+    const fallback =
+      res.status === 413
+        ? '文件太大被服务器拒绝（413），请换一张小一些的图片，或检查反代的 client_max_body_size'
+        : `请求失败（${res.status}）`;
+    const message = data?.message || data?.error || fallback;
     throw new ApiError(res.status, message);
   }
 
