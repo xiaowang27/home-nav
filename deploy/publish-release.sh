@@ -162,7 +162,7 @@ for pn in default.probe hn-upload-probe.bin .probe; do
     | jq -r --arg n "$pn" '.[] | select(.name==$n) | .id // empty' | head -1)
   if [ -n "$pid" ]; then
     echo "    清理遗留探针 $pn"
-    api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$pid" >/dev/null 2>&1 || true
+    api -X DELETE "$API/repos/$REPO/releases/assets/$pid" >/dev/null 2>&1 || true
   fi
 done
 
@@ -176,7 +176,7 @@ probe_ok=0
 for mode in A B; do
   pid=$(upload_asset "$PROBE" "hn-upload-probe.bin" "$mode" | jq -r '.id // empty' 2>/dev/null || true)
   if [ -n "$pid" ]; then
-    api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$pid" >/dev/null 2>&1 || true
+    api -X DELETE "$API/repos/$REPO/releases/assets/$pid" >/dev/null 2>&1 || true
     probe_ok=1
     echo "    通道正常（模式 ${mode}）"
     break
@@ -200,7 +200,7 @@ for f in "${ASSETS[@]}"; do
       | jq -r --arg n "$name" '.[] | select(.name==$n) | .id // empty' | head -1)
     if [ -n "$asset_id" ]; then
       echo "    清理上一轮的残留资产"
-      api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$asset_id" >/dev/null || true
+      api -X DELETE "$API/repos/$REPO/releases/assets/$asset_id" >/dev/null || true
     fi
 
     for mode in A B; do
@@ -224,16 +224,27 @@ done
 
 # ---------- 4. 校验 ----------
 # curl 退出码 0 不代表资产真的在（可能 301 到别的后端），
-# 必须重新查 API，确认 state=uploaded 且大小一致
+# 必须重新查 API，确认 state=uploaded 且大小一致。
+# GitHub 收完 body 后，资产状态会先变成 starter，再由后台转成 uploaded，
+# 大文件这一步要等一会儿，所以这里轮询而不是查一次就下结论。
 echo
 echo "==> 校验上传结果"
 for f in "${ASSETS[@]}"; do
   name=$(basename "$f")
   want=$(wc -c < "$f" | tr -d ' ')
-  got=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
-    | jq -r --arg n "$name" '.[] | select(.name==$n) | "\(.state) \(.size)"' | head -1)
-  state=$(printf '%s' "$got" | cut -d' ' -f1)
-  size=$(printf '%s' "$got" | cut -d' ' -f2)
+  state=""
+  size=""
+  for attempt in $(seq 1 24); do
+    got=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
+      | jq -r --arg n "$name" '.[] | select(.name==$n) | "\(.state) \(.size)"' | head -1)
+    state=$(printf '%s' "$got" | cut -d' ' -f1)
+    size=$(printf '%s' "$got" | cut -d' ' -f2)
+    if [ "$state" = "uploaded" ] && [ "$size" = "$want" ]; then
+      break
+    fi
+    [ "$attempt" = "1" ] && echo "    状态=$state 等待 GitHub 处理..."
+    sleep 5
+  done
   if [ "$state" = "uploaded" ] && [ "$size" = "$want" ]; then
     printf "    OK   %-32s %s 字节\n" "$name" "$size"
   else
