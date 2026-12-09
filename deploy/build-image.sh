@@ -33,7 +33,7 @@ OCI="$DIST/home-nav-${ARCH}-oci.tar"
 OUT="$DIST/home-nav-${ARCH}-latest.tar"
 mkdir -p "$DIST"
 
-echo "==> 1/3 构建镜像（$PLATFORM）"
+echo "==> 1/3 构建镜像（${PLATFORM}）"
 echo "    注意：VITE_BASE_PATH 是构建期固化的，改子路径必须重新构建"
 docker buildx build \
   --platform "$PLATFORM" \

@@ -291,3 +291,34 @@ docker images home-nav
 
 > 如果 NAS 是 x86_64，把上面两条命令里的 `linux/arm64` 都换成 `linux/amd64` 即可，
 > 转换脚本默认按 `linux/arm64` 找清单，可以用第 4 个参数指定平台。
+
+### 传 NAS 前先确认格式
+
+NAS 端（群晖 / 威联通）的 `docker load` 只认 **legacy docker archive** 格式，
+而 Docker Desktop 25 以上默认启用 containerd 存储，`docker save` 导出的是 **OCI 格式**。
+两者结构不同，OCI 的 tar 直接传上去会导入失败。
+
+一条命令判断你手上是哪种：
+
+```bash
+tar -tf dist/home-nav-arm64-latest.tar | grep -v '^blobs/'
+```
+
+| 输出 | 格式 | 能否直接导入 NAS |
+|---|---|---|
+| `manifest.json` + `<sha>.json` + `<sha>/layer.tar` + `repositories` | legacy | ✅ 可以 |
+| `index.json` + `oci-layout` + `blobs/` | OCI | ❌ 不行，必须转 |
+
+```
+legacy（群晖要这个）                  OCI（Docker Desktop 默认给这个）
+├── manifest.json                     ├── index.json
+├── repositories                      ├── manifest.json
+├── <config-sha>.json                 ├── oci-layout
+└── <layer-sha>/layer.tar             └── blobs/sha256/<digest>   ← 压缩的层
+```
+
+关键差别在 `manifest.json` 里的路径：legacy 指向 `<digest>.json` / `<digest>/layer.tar`，
+OCI 指向 `blobs/sha256/<digest>`。老版本 Docker 按 legacy 路径去找文件，自然找不到。
+
+> 如果 NAS 上的 `docker version --format '{{.Server.Version}}'` 显示 **25.0 以上**，
+> 那它也认 OCI 格式，直接 `docker save` 就行，不需要转换。
