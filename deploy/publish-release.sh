@@ -123,7 +123,7 @@ for f in "${ASSETS[@]}"; do
 
   echo "    上传 $name ($(du -h "$f" | cut -f1))"
   api -X POST -H "Content-Type: application/octet-stream" \
-    --data-binary "@$f" \
+    --progress-bar --data-binary "@$f" \
     "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" \
     | jq -r '"    已上传：\(.name) (\(.size) 字节)"'
 done
