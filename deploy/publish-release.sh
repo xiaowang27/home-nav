@@ -117,30 +117,65 @@ if [ ${#ASSETS[@]} -eq 0 ]; then
   exit 1
 fi
 
+# 上传用两种传输模式轮换：
+#   A = 强制 HTTP/1.1 + 禁用 Expect（大 POST 走 h2 容易被代理重置）
+#   B = 保持默认协商（h2）+ 不动 Expect
+# 哪个能用就用哪个。curl 失败时把响应体打出来，方便判断是权限还是网络问题。
+upload_asset() {
+  local file="$1" name="$2" mode="$3"
+  local resp rc
+  resp=$(mktemp)
+  if [ "$mode" = "A" ]; then
+    api -X POST -H "Content-Type: application/octet-stream" -H "Expect:" \
+        --http1.1 --progress-bar --data-binary "@$file" \
+        "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" > "$resp" || true
+  else
+    api -X POST -H "Content-Type: application/octet-stream" \
+        --progress-bar --data-binary "@$file" \
+        "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" > "$resp" || true
+  fi
+
+  if jq -e '.id' < "$resp" >/dev/null 2>&1; then
+    cat "$resp"
+    rm -f "$resp"
+    return 0
+  fi
+
+  # 把 GitHub 的原始错误打出来，否则只看到 curl 22 没法判断原因
+  echo "    [模式 $mode 失败] GitHub 响应：$(head -c 400 "$resp")" >&2
+  rm -f "$resp"
+  return 1
+}
+
 # 通道预检：先传 1KB 探针，确认 uploads API 通了再传几百 MB，
-# 免得干等一分钟才发现通道不通
+# 免得干等一分钟才发现通道不通。
+# 探针失败只警告不中断 —— 探针名/大小可能才是问题，真实文件未必传不了。
 echo "    预检上传通道"
 PROBE=$(mktemp)
 printf 'home-nav release upload probe\n' > "$PROBE"
-probe_id=$(api -X POST -H "Content-Type: application/octet-stream" -H "Expect:" \
-  --data-binary "@$PROBE" \
-  "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=.probe" \
-  | jq -r '.id // empty' 2>/dev/null || true)
+probe_ok=0
+for mode in A B; do
+  pid=$(upload_asset "$PROBE" "hn-upload-probe.bin" "$mode" | jq -r '.id // empty' 2>/dev/null || true)
+  if [ -n "$pid" ]; then
+    api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$pid" >/dev/null 2>&1 || true
+    probe_ok=1
+    echo "    通道正常（模式 $mode）"
+    break
+  fi
+done
 rm -f "$PROBE"
-if [ -z "$probe_id" ]; then
-  echo "    上传通道不通，先别急着传大文件" >&2
-  exit 1
+if [ "$probe_ok" -ne 1 ]; then
+  echo "    预检未通过，但继续尝试上传真实文件（探针本身可能才是问题）"
 fi
-api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$probe_id" >/dev/null
-echo "    通道正常"
 
 for f in "${ASSETS[@]}"; do
   name=$(basename "$f")
   echo "    上传 $name ($(du -h "$f" | cut -f1))"
 
-  # 脚本级重试：curl 自带的 --retry 对带 body 的 POST 重试不可靠，  # 这里自己控制，每轮重试前先清掉可能残留的同名资产
+  # 脚本级重试：curl 自带的 --retry 对带 body 的 POST 重试不可靠，
+  # 这里自己控制，每轮重试前先清掉可能残留的同名资产
   uploaded=0
-  for attempt in 1 2 3 4 5; do
+  for attempt in 1 2 3; do
     asset_id=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
       | jq -r --arg n "$name" '.[] | select(.name==$n) | .id' | head -1)
     if [ -n "$asset_id" ]; then
@@ -148,21 +183,41 @@ for f in "${ASSETS[@]}"; do
       api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$asset_id" >/dev/null || true
     fi
 
-    if api -X POST -H "Content-Type: application/octet-stream" -H "Expect:" \
-         --progress-bar --data-binary "@$f" \
-         "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" \
-         | jq -e '.id' >/dev/null 2>&1; then
-      uploaded=1
-      echo "    上传成功"
-      break
-    fi
+    for mode in A B; do
+      if upload_asset "$f" "$name" "$mode" | jq -e '.id' >/dev/null 2>&1; then
+        uploaded=1
+        echo "    上传成功（模式 $mode）"
+        break
+      fi
+    done
+    [ "$uploaded" -eq 1 ] && break
 
-    echo "    第 ${attempt} 次上传失败，10 秒后重试"
+    echo "    第 ${attempt} 轮失败，10 秒后重试"
     sleep 10
   done
 
   if [ "$uploaded" -ne 1 ]; then
     echo "    $name 上传失败，可单独重试这个文件" >&2
+    exit 1
+  fi
+done
+
+# ---------- 4. 校验 ----------
+# curl 退出码 0 不代表资产真的在（可能 301 到别的后端），
+# 必须重新查 API，确认 state=uploaded 且大小一致
+echo
+echo "==> 校验上传结果"
+for f in "${ASSETS[@]}"; do
+  name=$(basename "$f")
+  want=$(wc -c < "$f" | tr -d ' ')
+  got=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
+    | jq -r --arg n "$name" '.[] | select(.name==$n) | "\(.state) \(.size)"' | head -1)
+  state=$(printf '%s' "$got" | cut -d' ' -f1)
+  size=$(printf '%s' "$got" | cut -d' ' -f2)
+  if [ "$state" = "uploaded" ] && [ "$size" = "$want" ]; then
+    printf "    OK   %-32s %s 字节\n" "$name" "$size"
+  else
+    printf "    不符 %-32s state=%s size=%s (期望 %s)\n" "$name" "$state" "$size" "$want" >&2
     exit 1
   fi
 done
