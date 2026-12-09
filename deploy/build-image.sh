@@ -14,6 +14,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# 前置检查：中文标点紧跟 $VAR 会被 bash 当成变量名的一部分，
+# 配合 set -u 直接报 "unbound variable"。先扫一遍，别带着这种错误去发布。
+bash deploy/lint-shell-vars.sh
+
 ARCH="${1:-arm64}"
 case "$ARCH" in
   arm64) PLATFORM="linux/arm64" ;;

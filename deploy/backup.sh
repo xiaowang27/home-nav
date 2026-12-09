@@ -12,7 +12,7 @@ KEEP="${KEEP:-30}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 if ! docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
-  echo "找不到容器 $CONTAINER（可用 CONTAINER=xxx 指定）" >&2
+  echo "找不到容器 ${CONTAINER}（可用 CONTAINER=xxx 指定）" >&2
   exit 1
 fi
 

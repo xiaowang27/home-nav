@@ -12,6 +12,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# 前置检查：中文标点紧跟 $VAR 会被 bash 当成变量名的一部分，
+# 配合 set -u 直接报 "unbound variable"。先扫一遍，别带着这种错误去发布。
+bash deploy/lint-shell-vars.sh
+
 REPO="${REPO:-xiaowang27/home-nav}"
 TAG="${TAG:-v1.0.0}"
 PROXY="${PROXY-http://127.0.0.1:7897}"
@@ -159,7 +163,7 @@ for mode in A B; do
   if [ -n "$pid" ]; then
     api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$pid" >/dev/null 2>&1 || true
     probe_ok=1
-    echo "    通道正常（模式 $mode）"
+    echo "    通道正常（模式 ${mode}）"
     break
   fi
 done
@@ -186,7 +190,7 @@ for f in "${ASSETS[@]}"; do
     for mode in A B; do
       if upload_asset "$f" "$name" "$mode" | jq -e '.id' >/dev/null 2>&1; then
         uploaded=1
-        echo "    上传成功（模式 $mode）"
+        echo "    上传成功（模式 ${mode}）"
         break
       fi
     done
