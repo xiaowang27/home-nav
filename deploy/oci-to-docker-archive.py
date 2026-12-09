@@ -51,6 +51,19 @@ def main():
         sys.argv[4].split("/", 1) if len(sys.argv) > 4 else ("linux", "arm64")
     )
 
+    # 先判断输入是哪种格式：
+    #   legacy = manifest.json + <sha>.json + <sha>/layer.tar
+    #   OCI    = index.json + oci-layout + blobs/sha256/...
+    # buildx 在不同环境下导出的格式可能不同（本地 Docker Desktop 29 给 OCI，
+    # CI 的 buildkit 某些版本直接给 legacy），两种都要能处理。
+    with tarfile.open(src, "r") as tf:
+        names = tf.getnames()
+    has_blobs = any(n.startswith("blobs/") for n in names)
+    if "manifest.json" in names and not has_blobs:
+        shutil.copyfile(src, dest)
+        print("输入已经是 legacy docker archive，直接复制：%s" % dest)
+        return
+
     work = dest + ".work"
     if os.path.exists(work):
         shutil.rmtree(work)
