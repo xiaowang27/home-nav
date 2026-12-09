@@ -22,7 +22,13 @@ UPLOAD_API="https://uploads.github.com"
 
 CURL=(curl -sS --fail-with-body --retry 3 --retry-delay 2
       -H "Accept: application/vnd.github+json"
-      -H "X-GitHub-Api-Version: 2022-11-28")
+      -H "X-GitHub-Api-Version: 2022-11-28"
+      # 上传大文件时强制 HTTP/1.1：HTTP/2 下长 POST 容易被代理或 GitHub
+      # 直接重置，报 408 Request Timeout
+      --http1.1
+      --connect-timeout 30
+      # 一旦速度掉到 10KB/s 以下持续 60 秒就中断，交给重试逻辑
+      --speed-limit 10240 --speed-time 60)
 if [ -n "$PROXY" ]; then
   CURL+=(-x "$PROXY")
 fi
@@ -111,21 +117,54 @@ if [ ${#ASSETS[@]} -eq 0 ]; then
   exit 1
 fi
 
+# 通道预检：先传 1KB 探针，确认 uploads API 通了再传几百 MB，
+# 免得干等一分钟才发现通道不通
+echo "    预检上传通道"
+PROBE=$(mktemp)
+printf 'home-nav release upload probe\n' > "$PROBE"
+probe_id=$(api -X POST -H "Content-Type: application/octet-stream" -H "Expect:" \
+  --data-binary "@$PROBE" \
+  "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=.probe" \
+  | jq -r '.id // empty' 2>/dev/null || true)
+rm -f "$PROBE"
+if [ -z "$probe_id" ]; then
+  echo "    上传通道不通，先别急着传大文件" >&2
+  exit 1
+fi
+api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$probe_id" >/dev/null
+echo "    通道正常"
+
 for f in "${ASSETS[@]}"; do
   name=$(basename "$f")
-  # 已存在的同名资产先删掉，否则上传会报 422
-  asset_id=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
-    | jq -r --arg n "$name" '.[] | select(.name==$n) | .id' | head -1)
-  if [ -n "$asset_id" ]; then
-    echo "    删除已有资产 $name"
-    api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$asset_id" >/dev/null
-  fi
-
   echo "    上传 $name ($(du -h "$f" | cut -f1))"
-  api -X POST -H "Content-Type: application/octet-stream" \
-    --progress-bar --data-binary "@$f" \
-    "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" \
-    | jq -r '"    已上传：\(.name) (\(.size) 字节)"'
+
+  # 脚本级重试：curl 自带的 --retry 对带 body 的 POST 重试不可靠，  # 这里自己控制，每轮重试前先清掉可能残留的同名资产
+  uploaded=0
+  for attempt in 1 2 3 4 5; do
+    asset_id=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
+      | jq -r --arg n "$name" '.[] | select(.name==$n) | .id' | head -1)
+    if [ -n "$asset_id" ]; then
+      echo "    清理上一轮的残留资产"
+      api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$asset_id" >/dev/null || true
+    fi
+
+    if api -X POST -H "Content-Type: application/octet-stream" -H "Expect:" \
+         --progress-bar --data-binary "@$f" \
+         "$UPLOAD_API/repos/$REPO/releases/$RELEASE_ID/assets?name=$name" \
+         | jq -e '.id' >/dev/null 2>&1; then
+      uploaded=1
+      echo "    上传成功"
+      break
+    fi
+
+    echo "    第 ${attempt} 次上传失败，10 秒后重试"
+    sleep 10
+  done
+
+  if [ "$uploaded" -ne 1 ]; then
+    echo "    $name 上传失败，可单独重试这个文件" >&2
+    exit 1
+  fi
 done
 
 echo
