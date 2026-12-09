@@ -24,7 +24,7 @@ UPLOAD_API="https://uploads.github.com"
 
 : "${GITHUB_TOKEN:?请先设置 GITHUB_TOKEN 环境变量}"
 
-CURL=(curl -sS --fail-with-body --retry 3 --retry-delay 2
+CURL=(curl -sS --fail-with-body
       -H "Accept: application/vnd.github+json"
       -H "X-GitHub-Api-Version: 2022-11-28"
       # 上传大文件时强制 HTTP/1.1：HTTP/2 下长 POST 容易被代理或 GitHub
@@ -33,6 +33,11 @@ CURL=(curl -sS --fail-with-body --retry 3 --retry-delay 2
       --connect-timeout 30
       # 一旦速度掉到 10KB/s 以下持续 60 秒就中断，交给重试逻辑
       --speed-limit 10240 --speed-time 60)
+# ⚠️ 这里绝对不能加 curl 自己的 --retry！
+# Authorization 头是通过 fd 3（一次性管道）喂给 curl 的，管道读完就 EOF。
+# curl 内部重试时会重读这个 fd，读到的是空 → 认证头消失 → 重试变成匿名请求
+# → GitHub 对私有仓库资源返回 404，看起来像"文件不存在"，其实是没带 token。
+# 所以重试全部交给脚本层做（api() 每次调用都会重建 fd 3）。
 if [ -n "$PROXY" ]; then
   CURL+=(-x "$PROXY")
 fi
@@ -151,6 +156,16 @@ upload_asset() {
   return 1
 }
 
+# 清掉历次运行遗留的探针资产
+for pn in default.probe hn-upload-probe.bin .probe; do
+  pid=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
+    | jq -r --arg n "$pn" '.[] | select(.name==$n) | .id // empty' | head -1)
+  if [ -n "$pid" ]; then
+    echo "    清理遗留探针 $pn"
+    api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$pid" >/dev/null 2>&1 || true
+  fi
+done
+
 # 通道预检：先传 1KB 探针，确认 uploads API 通了再传几百 MB，
 # 免得干等一分钟才发现通道不通。
 # 探针失败只警告不中断 —— 探针名/大小可能才是问题，真实文件未必传不了。
@@ -176,12 +191,13 @@ for f in "${ASSETS[@]}"; do
   name=$(basename "$f")
   echo "    上传 $name ($(du -h "$f" | cut -f1))"
 
-  # 脚本级重试：curl 自带的 --retry 对带 body 的 POST 重试不可靠，
-  # 这里自己控制，每轮重试前先清掉可能残留的同名资产
+  # 重试全部在脚本层做（不能交给 curl --retry，见上方说明）：
+  # 每轮都是一次全新的完整请求，Authorization 头由 api() 重建；
+  # 重试前先清掉可能残留的同名资产，避免 422 already_exists
   uploaded=0
   for attempt in 1 2 3; do
     asset_id=$(api "$API/repos/$REPO/releases/$RELEASE_ID/assets" \
-      | jq -r --arg n "$name" '.[] | select(.name==$n) | .id' | head -1)
+      | jq -r --arg n "$name" '.[] | select(.name==$n) | .id // empty' | head -1)
     if [ -n "$asset_id" ]; then
       echo "    清理上一轮的残留资产"
       api -X DELETE "$API/repos/$REPO/releases/$RELEASE_ID/assets/$asset_id" >/dev/null || true
