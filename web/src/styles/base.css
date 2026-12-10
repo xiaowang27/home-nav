@@ -726,6 +726,9 @@ textarea {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
   gap: 14px;
+  /* 卡片高度只取决于自己的内容：默认 stretch 会让整行被最高的那张撑高
+     （比如同行有张带凭据的卡片），于是同一张卡片的高度取决于邻居 */
+  align-items: start;
 }
 
 .tile {
@@ -794,7 +797,8 @@ textarea {
 .tile__ident {
   min-width: 0;
   flex: 1;
-  padding-right: 14px;
+  /* 给右上角的工具区（钥匙按钮 + 外链箭头）留出位置，标题不会压到按钮下面 */
+  padding-right: 42px;
 }
 
 .tile__title {
@@ -849,12 +853,48 @@ textarea {
   border-color: color-mix(in srgb, var(--secret) 35%, transparent);
 }
 
-.tile__go {
+/* 右上角工具区：展开凭据的钥匙 + 打开外链的箭头。
+   绝对定位，不占卡片高度，所以带密码的卡片默认和别的卡片一样高 */
+.tile__tools {
   position: absolute;
-  top: 13px;
-  right: 13px;
+  top: 9px;
+  right: 9px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tile__key {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--secret);
+  cursor: pointer;
+  opacity: 0.82;
+  transition: opacity 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.tile__key:hover,
+.tile__key.is-open {
+  opacity: 1;
+  background: var(--secret-soft);
+  border-color: color-mix(in srgb, var(--secret) 35%, transparent);
+}
+
+.tile__go {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   font-family: var(--mono);
   font-size: 12px;
+  text-decoration: none;
   color: var(--ink-muted);
   opacity: 0;
   transform: translate(-2px, 2px);
